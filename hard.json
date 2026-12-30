@@ -1,0 +1,10 @@
+{
+  "name": "hard",
+  "seed": 21,
+  "n_jets": 60,
+  "duration": 600,
+  "formation_spacing": 800,
+  "route_mix": {"merge": 0.6, "dash": 0.2, "weave": 0.2},
+  "p_detect": 0.7,
+  "false_alarms": 25
+}
