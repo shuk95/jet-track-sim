@@ -1,0 +1,9 @@
+{
+  "name": "calm",
+  "seed": 11,
+  "n_jets": 50,
+  "duration": 600,
+  "route_mix": {"patrol": 0.6, "sweep": 0.4},
+  "p_detect": 0.97,
+  "false_alarms": 1
+}
