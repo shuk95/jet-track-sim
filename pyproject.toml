@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jet-track-sim"
+version = "0.1.0"
+description = "Simulate 50 to 60 fast dummy jets and track them from dummy radar data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+jettrack = "jettrack.__main__:main"
+
+[tool.setuptools]
+packages = ["jettrack"]
+
+[tool.setuptools.package-data]
+jettrack = ["viewer.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

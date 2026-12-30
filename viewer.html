@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jet tracking replay</title>
+<meta name="claude:search" content="Replay of simulated fast jets being followed by a tracking program, drawn like an aeronautical chart. Press play, move through time, zoom the map, pick a jet to follow it, and compare its tracked position with its true one. An air picture or radar replay viewer made from dummy data.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14181d);--ink:light-dark(#1b2430,#e6eaee);--soft:light-dark(#566270,#9aa6b2);
+--line:light-dark(#d9dee4,#2c343d);--grid:light-dark(#e6eaee,#222930);--zone:light-dark(#f6f3ec,#1a1f25);
+--blue:light-dark(#0b57b0,#4d96ea);--red:light-dark(#b3125f,#e0508f);--civil:light-dark(#3d6b62,#74b3a6);--hit:light-dark(#8a95a1,#6d7985)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip;
+display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 360px;grid-template-areas:"head side" "map side" "time side"}
+button,select,.file{font:500 16px/1 Barlow,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--soft);border-radius:4px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,select:hover,.file:hover{border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+h1,h2,p,dl,dd{margin:0}h2{font-size:19px;font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+@media(max-width:900px){html,body{height:auto}body{grid-template:auto 62vh auto auto/minmax(0,1fr);grid-template-areas:"head" "map" "time" "side"}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{grid-area:head;padding:14px 20px 12px;display:flex;flex-wrap:wrap;gap:8px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(28px,3.4vw,40px);font-weight:600;line-height:1.05}
+header p{color:var(--soft);margin-top:4px}
+header dl{display:flex;flex-wrap:wrap;gap:4px 28px}
+header dt{font-size:14px;color:var(--soft)}header dd{font-size:24px;font-weight:600;line-height:1.15}
+</style>
+<header>
+  <div><h1 id="title">Loading replay</h1><p id="note"></p></div>
+  <dl class="num">
+    <div><dt>Time</dt><dd id="r-time">0:00</dd></div>
+    <div><dt>Jets tracked</dt><dd id="r-tracked">0</dd></div>
+    <div><dt>False tracks</dt><dd id="r-false">0</dd></div>
+    <div><dt>Average error</dt><dd id="r-error">0 m</dd></div>
+  </dl>
+</header>
+
+<style>
+main{grid-area:map;display:grid;grid-template-rows:minmax(0,1fr) 92px;position:relative;border-block:1px solid var(--line)}
+canvas{display:block;width:100%;height:100%}
+#map{cursor:grab;touch-action:pan-y}#map.zoomed{touch-action:none}#map:active{cursor:grabbing}
+.view{position:relative;background:var(--zone)}#side{border-top:1px solid var(--line)}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px}.zoom button{width:48px;padding:0;font-size:20px}.zoom #fit{font-size:15px}
+</style>
+<main>
+  <div class="view"><canvas id="map" role="img" aria-label="Map of tracked jets. The table lists the same jets as text."></canvas>
+    <div class="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button><button id="fit">All</button></div></div>
+  <canvas id="side" role="img" aria-label="The same jets seen from the south, showing height."></canvas>
+</main>
+
+<style>
+.time{grid-area:time;padding:10px 20px 14px;display:grid;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+#play{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:92px;font-weight:600}
+.row label{display:inline-flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--blue);margin:0}
+.track{position:relative}#err{height:46px}
+#seek{display:block;width:100%;margin:0;height:28px;accent-color:var(--ink);cursor:pointer}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within{outline:3px solid var(--blue)}.file{display:inline-flex;align-items:center}
+</style>
+<section class="time" aria-label="Playback">
+  <div class="track"><canvas id="err" role="img" aria-label="Average tracking error over time"></canvas>
+    <input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Time in the replay"></div>
+  <div class="row">
+    <button id="play">Play</button>
+    <select id="rate" aria-label="Playback speed"><option value="1">1× speed</option><option value="5" selected>5× speed</option><option value="15">15× speed</option><option value="40">40× speed</option></select>
+    <label><input type="checkbox" id="l-trails" checked>Trails</label>
+    <label><input type="checkbox" id="l-hits" checked>Radar hits</label>
+    <label><input type="checkbox" id="l-true">True positions</label>
+    <label><input type="checkbox" id="l-names">Names</label>
+    <label class="file">Open another run<input type="file" id="open" accept=".json,application/json"></label>
+    <span id="status" role="status"></span>
+  </div>
+</section>
+
+<style>
+aside{grid-area:side;border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+#card{padding:16px 20px;border-bottom:1px solid var(--line)}
+#card .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#card h2{font-size:28px;line-height:1.1}
+#card dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin-top:12px}
+#card dt{font-size:14px;color:var(--soft)}#card dd{font-size:19px;font-weight:600}
+.list{overflow:auto;padding:0 12px 16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{position:sticky;top:0;background:var(--bg);font-weight:500;color:var(--soft);font-size:14px;padding:10px 4px 6px;text-align:right}
+td{padding:0 4px;white-space:nowrap;text-align:right;border-top:1px solid var(--grid)}th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+td button{border:0;min-height:40px;padding:0;width:100%;text-align:left;display:flex;align-items:center;gap:8px;background:none}
+td svg{width:15px;height:15px;flex:none}tr[aria-selected=true] td{background:var(--zone)}tr[aria-selected=true] button{font-weight:600}
+@media(max-width:900px){aside{border-left:0;border-top:1px solid var(--line)}.list{overflow:visible}}
+</style>
+<aside>
+  <section id="card" aria-label="Selected jet">
+    <div class="top"><h2 id="c-id">Jet</h2><button id="follow" aria-pressed="false">Follow</button></div>
+    <p id="c-what"></p>
+    <dl class="num"><div><dt>Speed</dt><dd id="c-v"></dd></div><div><dt>Mach</dt><dd id="c-m"></dd></div><div><dt>Turn</dt><dd id="c-g"></dd></div>
+    <div><dt>Height</dt><dd id="c-z"></dd></div><div><dt>Track number</dt><dd id="c-t"></dd></div><div><dt>Track error</dt><dd id="c-e"></dd></div></dl>
+  </section>
+  <div class="list"><table class="num"><thead><tr><th>Jet</th><th>Route</th><th>Mach</th><th>Height</th><th>Error</th></tr></thead><tbody id="jets"></tbody></table></div>
+</aside>
+
+<script type="application/json" id="replay"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const map = $('map'), side = $('side'), err = $('err');
+const FONT = 'Barlow, "Segoe UI", system-ui, sans-serif';
+const UNIT = 100;                       // map units (10 m) in one kilometre
+let meta, jets = [], tracks = [], hits = [], rows = [];
+let now = 0, playing = false, selected = 0, following = false, last = 0, lastText = 0;
+let view = {x: 0, y: 0, zoom: 1}, colour = {};
+
+// ---------- data
+function load(records) {
+  if (!Array.isArray(records) || records[0]?.kind !== 'meta') throw new Error('This is not a jettrack replay file.');
+  meta = records[0];
+  jets = records.filter(r => r.kind === 'jet');
+  tracks = records.filter(r => r.kind === 'track');
+  hits = [];
+  for (const r of records) if (r.kind === 'hits') (hits[r.t] ??= []).push(r.xyz);
+  if (!jets.length) throw new Error('This replay has no jets in it.');
+  $('title').textContent = meta.title; $('note').textContent = meta.note;
+  $('seek').max = meta.seconds - 1;
+  now = Math.min(120, (meta.seconds - 1) / 4); selected = 0; view = {x: 0, y: 0, zoom: 1}; setFollow(false);
+  $('jets').replaceChildren(...jets.map((j, i) => {
+    const tr = document.createElement('tr'), b = document.createElement('button');
+    b.innerHTML = '<svg viewBox="-9 -9 18 18" aria-hidden="true"><path/></svg>';
+    b.querySelector('path').setAttribute('d', j.team === 'Red' ? DART.Red : DART.Blue);
+    b.querySelector('path').style.fill = `var(${teamVar(j.team)})`;
+    b.append(j.id); b.onclick = () => pick(i);
+    const cells = [b, j.team === 'Civil' ? '–' : j.route, '', '', ''].map(c => { const td = document.createElement('td'); td.append(c); tr.append(td); return td; });
+    rows[i] = {tr, cells}; return tr;
+  }));
+  pick(0); text(); draw();
+}
+const teamVar = t => t === 'Blue' ? '--blue' : t === 'Red' ? '--red' : '--civil';
+const DART = {Blue: 'M0-8 6 7H-6Z', Red: 'M0-8 7 7 0 2-7 7Z'};       // shape differs too, not only colour
+const PATH = {Blue: new Path2D(DART.Blue), Red: new Path2D(DART.Red)};
+
+// ---------- helpers
+function at(o, key, t) {                 // value at time t, blended between seconds
+  const i = Math.floor(t), a = o[key][i], b = o[key][Math.min(i + 1, o[key].length - 1)];
+  return a == null ? null : b == null ? a : a + (b - a) * (t - i);
+}
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const live = tr => now >= tr.t0 && now <= tr.t0 + tr.x.length - 1;
+const trackOf = i => tracks.find(tr => tr.jet === i && live(tr));
+function setup(c) {
+  const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = `500 13px ${FONT}`; return [g, w, h];
+}
+function readColours() {
+  const s = document.createElement('span'); document.body.append(s);
+  for (const n of ['bg', 'ink', 'soft', 'line', 'grid', 'zone', 'blue', 'red', 'civil', 'hit']) { s.style.color = `var(--${n})`; colour[n] = getComputedStyle(s).color; }
+  s.remove();
+}
+const teamColour = t => colour[teamVar(t).slice(2)];
+const scale = () => Math.min(map.clientWidth, map.clientHeight) / (2.08 * meta.half) * view.zoom;
+
+// ---------- drawing
+function draw() {
+  if (!meta) return;
+  if (following) { const o = trackOf(selected) ?? jets[selected], t = o === jets[selected] ? now : now - o.t0, x = at(o, 'x', t); if (x != null) { view.x = x; view.y = at(o, 'y', t); } }
+  drawMap(); drawSide(); drawError();
+}
+function label(g, s, x, y, c = colour.ink) {
+  g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = colour.zone; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y);
+}
+function drawMap() {
+  const [g, w, h] = setup(map), k = scale(), X = x => w / 2 + (x - view.x) * k, Y = y => h / 2 - (y - view.y) * k;
+  // grid: a round number of kilometres, at least 70 px apart
+  const step = [1, 2, 5, 10, 20, 50, 100, 200].find(s => s * UNIT * k >= 70) ?? 500, u = step * UNIT;
+  g.strokeStyle = colour.grid; g.lineWidth = 1; g.beginPath();
+  for (let x = Math.ceil((view.x - w / 2 / k) / u) * u; X(x) < w; x += u) { g.moveTo(X(x), 0); g.lineTo(X(x), h); }
+  for (let y = Math.ceil((view.y - h / 2 / k) / u) * u; Y(y) > 0; y += u) { g.moveTo(0, Y(y)); g.lineTo(w, Y(y)); }
+  g.stroke();
+  g.strokeStyle = colour.line; g.lineWidth = 2; g.strokeRect(X(-meta.half), Y(meta.half), 2 * meta.half * k, 2 * meta.half * k);
+  // radars, drawn like a chart's compass rose
+  g.strokeStyle = colour.soft; g.lineWidth = 1.25;
+  for (const [name, x, y] of meta.radars) {
+    const a = X(x), b = Y(y); g.beginPath(); g.arc(a, b, 16, 0, 7);
+    for (let i = 0; i < 24; i++) { const q = i * Math.PI / 12, r = i % 6 ? 20 : 24; g.moveTo(a + 16 * Math.cos(q), b + 16 * Math.sin(q)); g.lineTo(a + r * Math.cos(q), b + r * Math.sin(q)); }
+    g.stroke(); g.fillStyle = colour.soft; g.textAlign = 'center'; g.fillText(name, a, b + 4.5); g.textAlign = 'left';
+  }
+  if ($('l-hits').checked) {
+    for (let a = 0; a < 6; a++) { g.globalAlpha = 1 - a / 7; g.fillStyle = colour.hit; for (const p of hits[Math.floor(now) - a] ?? []) for (let i = 0; i < p.length; i += 3) g.fillRect(X(p[i]) - 1.25, Y(p[i + 1]) - 1.25, 2.5, 2.5); }
+    g.globalAlpha = 1;
+  }
+  if ($('l-true').checked || following) {
+    g.strokeStyle = colour.ink; g.lineWidth = 1.5;
+    for (const j of jets) { const x = at(j, 'x', now); if (x == null) continue; g.beginPath(); g.arc(X(x), Y(at(j, 'y', now)), 7, 0, 7); g.stroke(); }
+  }
+  const order = tracks.filter(live).sort((a, b) => (a.jet === selected) - (b.jet === selected));
+  for (const tr of order) {
+    const t = now - tr.t0, j = jets[tr.jet], c = j ? teamColour(j.team) : colour.soft, chosen = tr.jet === selected && j;
+    const x = X(at(tr, 'x', t)), y = Y(at(tr, 'y', t));
+    if ($('l-trails').checked || chosen) {
+      g.strokeStyle = c; g.lineWidth = chosen ? 2.5 : 1.5; const from = Math.max(0, Math.floor(t) - (chosen ? 120 : 40));
+      g.globalAlpha = chosen ? .9 : .45; g.beginPath(); for (let i = from; i <= t; i++) g.lineTo(X(tr.x[i]), Y(tr.y[i])); g.lineTo(x, y); g.stroke(); g.globalAlpha = 1;
+    }
+    if (x < -20 || x > w + 20 || y < -20 || y > h + 20) continue;
+    if (!j) { g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); continue; }
+    const b = Math.max(0, t - 2), size = Math.min(1, .6 + .1 * view.zoom) * (chosen ? 1.35 : 1);
+    g.save(); g.translate(x, y); g.rotate(Math.atan2(at(tr, 'x', t) - at(tr, 'x', b), at(tr, 'y', t) - at(tr, 'y', b))); g.scale(size, size);
+    const p = PATH[j.team] ?? PATH.Blue; g.lineWidth = 2; g.strokeStyle = colour.zone; g.stroke(p); g.fillStyle = c; g.fill(p); g.restore();
+    if (chosen || $('l-names').checked) label(g, j.id, x + 12, y + 5);
+  }
+  const bar = u * k; g.strokeStyle = colour.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(16, h - 22); g.lineTo(16, h - 16); g.lineTo(16 + bar, h - 16); g.lineTo(16 + bar, h - 22); g.stroke();
+  label(g, `${step} km`, 16, h - 28); 
+  let row = 24; label(g, 'North is up', 16, row);
+  for (const team of new Set(jets.map(j => j.team))) {
+    row += 20; g.save(); g.translate(22, row - 5); g.scale(.7, .7); g.fillStyle = teamColour(team); g.fill(PATH[team] ?? PATH.Blue); g.restore();
+    label(g, team === 'Civil' ? 'Civil flight' : `${team} team`, 34, row);
+  }
+  if ($('l-hits').checked) { row += 20; g.fillStyle = colour.hit; g.fillRect(20.5, row - 6.5, 3, 3); label(g, 'Radar hit', 34, row); }
+  if ($('l-true').checked || following) { row += 20; g.strokeStyle = colour.ink; g.lineWidth = 1.5; g.beginPath(); g.arc(22, row - 5, 5, 0, 7); g.stroke(); label(g, 'True position', 34, row); }
+}
+function drawSide() {
+  const [g, w, h] = setup(side), k = scale(), X = x => w / 2 + (x - view.x) * k, Y = z => h - 10 - z / 1500 * (h - 24);
+  g.lineWidth = 1; for (const km of [0, 5, 10, 15]) { g.strokeStyle = colour.line; g.beginPath(); g.moveTo(0, Y(km * UNIT)); g.lineTo(w, Y(km * UNIT)); g.stroke(); }
+  for (const tr of tracks) {
+    if (!live(tr) || !jets[tr.jet]) continue;
+    const t = now - tr.t0, x = X(at(tr, 'x', t)), y = Y(at(tr, 'z', t)), chosen = tr.jet === selected;
+    g.fillStyle = teamColour(jets[tr.jet].team); g.beginPath(); g.arc(x, y, chosen ? 6 : 3.5, 0, 7); g.fill();
+    if (chosen) { g.strokeStyle = colour.ink; g.lineWidth = 2; g.stroke(); }
+  }
+  g.lineWidth = 4; g.strokeStyle = colour.bg; g.fillStyle = colour.soft;
+  for (const [s, y] of [['10 km', Y(1000) + 4], ['5 km', Y(500) + 4]]) { g.strokeText(s, 8, y); g.fillText(s, 8, y); }
+  g.textAlign = 'right'; g.strokeText('Height, seen from the south', w - 8, 14); g.fillText('Height, seen from the south', w - 8, 14); g.textAlign = 'left';
+}
+function drawError() {
+  const [g, w, h] = setup(err), e = meta.error, top = Math.max(...e.map(v => v ?? 0), 1), P = 8;
+  const X = i => P + i / Math.max(meta.seconds - 1, 1) * (w - 2 * P), Y = v => h - v / top * (h - 20);
+  g.fillStyle = colour.line; g.beginPath(); g.moveTo(X(0), h); let x = 0;
+  e.forEach((v, i) => { if (v != null) { x = i; g.lineTo(X(i), Y(v)); } }); g.lineTo(X(x), h); g.fill();
+  g.strokeStyle = colour.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(X(now), 16); g.lineTo(X(now), h); g.stroke();
+  g.fillStyle = colour.soft; g.fillText(`Average tracking error over time, highest ${top} m`, P, 12);
+}
+
+// ---------- text
+function text() {
+  const i = Math.floor(now), put = (id, s) => { $(id).textContent = s; };
+  put('r-time', clock(now)); put('r-tracked', `${meta.tracked[i] ?? 0} of ${meta.present[i] ?? 0}`);
+  put('r-false', meta.false[i] ?? 0); put('r-error', meta.error[i] == null ? 'none yet' : `${meta.error[i]} m`);
+  if (document.activeElement !== $('seek') || playing) $('seek').value = i;
+  $('seek').setAttribute('aria-valuetext', clock(now));
+  const show = (v, f) => v == null ? '–' : f(v);
+  jets.forEach((j, n) => {
+    const c = rows[n].cells;
+    c[2].textContent = show(j.m[i], v => (v / 100).toFixed(2)); c[3].textContent = show(j.z[i], v => (v / UNIT).toFixed(1) + ' km'); c[4].textContent = show(j.e[i], v => v + ' m');
+  });
+  const j = jets[selected];
+  put('c-id', j.id); put('c-what', j.team === 'Civil' ? 'Recorded civil flight' : `${j.team} team, ${j.type} jet, ${j.route} route`);
+  put('c-v', show(j.v[i], v => `${v} m/s`)); put('c-m', show(j.m[i], v => (v / 100).toFixed(2))); put('c-g', show(j.g[i], v => `${(v / 10).toFixed(1)} g`));
+  put('c-z', show(j.z[i], v => `${(v / UNIT).toFixed(1)} km`)); put('c-t', trackOf(selected)?.id ?? 'none'); put('c-e', show(j.e[i], v => `${v} m`));
+}
+
+// ---------- controls
+function pick(i) { rows[selected]?.tr.removeAttribute('aria-selected'); selected = i; rows[i].tr.setAttribute('aria-selected', 'true'); text(); draw(); }
+function setFollow(on) { following = on; $('follow').setAttribute('aria-pressed', on); $('follow').textContent = on ? 'Stop following' : 'Follow'; }
+function setPlay(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; if (on) { if (now >= meta.seconds - 1) now = 0; last = performance.now(); requestAnimationFrame(tick); } }
+function tick(ms) {
+  if (!playing) return;
+  now = Math.min(now + Math.min(ms - last, 250) / 1000 * $('rate').value, meta.seconds - 1); last = ms;
+  if (ms - lastText > 200) { lastText = ms; text(); }
+  draw(); if (now >= meta.seconds - 1) { setPlay(false); text(); } else requestAnimationFrame(tick);
+}
+function zoomBy(f, px, py) {             // keep the point under the pointer still
+  const k = scale(), w = map.clientWidth / 2, h = map.clientHeight / 2, dx = (px ?? w) - w, dy = (py ?? h) - h, z = Math.min(80, Math.max(1, view.zoom * f));
+  const k2 = k / view.zoom * z; view.x += dx / k - dx / k2; view.y -= dy / k - dy / k2; view.zoom = z; clampView();
+}
+function clampView() { if (view.zoom <= 1) { view.x = view.y = 0; setFollow(false); } const m = meta.half * 1.1; view.x = Math.max(-m, Math.min(m, view.x)); view.y = Math.max(-m, Math.min(m, view.y)); map.classList.toggle('zoomed', view.zoom > 1); draw(); }
+$('play').onclick = () => meta && setPlay(!playing);
+$('seek').oninput = e => { now = +e.target.value; text(); draw(); };
+$('in').onclick = () => zoomBy(1.6); $('out').onclick = () => zoomBy(1 / 1.6); $('fit').onclick = () => { view.zoom = 1; clampView(); };
+$('follow').onclick = () => { setFollow(!following); if (following && view.zoom < 6) { view.zoom = 8; map.classList.add('zoomed'); } draw(); };
+for (const id of ['l-trails', 'l-hits', 'l-true', 'l-names']) $(id).onchange = draw;
+$('open').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { load(JSON.parse(await f.text())); $('status').textContent = ''; } catch (x) { $('status').textContent = x instanceof SyntaxError ? 'That file is not JSON. Choose a replay.json file.' : x.message; }
+  e.target.value = '';
+};
+addEventListener('keydown', e => {
+  if (!meta || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+  if (e.key === ' ') { e.preventDefault(); setPlay(!playing); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { now = Math.max(0, Math.min(meta.seconds - 1, now + (e.key === 'ArrowRight' ? 5 : -5))); text(); draw(); }
+});
+map.addEventListener('wheel', e => { if (!meta) return; e.preventDefault(); const r = map.getBoundingClientRect(); zoomBy(Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+const fingers = new Map(); let moved = 0;
+map.onpointerdown = e => { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0; map.setPointerCapture(e.pointerId); };
+map.onpointermove = e => {
+  const p = fingers.get(e.pointerId); if (!p || !meta) return;
+  const dx = e.clientX - p[0], dy = e.clientY - p[1], others = [...fingers].filter(([id]) => id !== e.pointerId); moved += Math.abs(dx) + Math.abs(dy);
+  if (others.length) {
+    const o = others[0][1], r = map.getBoundingClientRect(), was = Math.hypot(p[0] - o[0], p[1] - o[1]), is = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
+    if (was > 0) zoomBy(is / was, (e.clientX + o[0]) / 2 - r.left, (e.clientY + o[1]) / 2 - r.top);
+  } else if (view.zoom > 1 && moved > 4) { setFollow(false); view.x -= dx / scale(); view.y += dy / scale(); clampView(); }
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+};
+map.onpointercancel = e => fingers.delete(e.pointerId);
+map.onpointerup = e => {
+  fingers.delete(e.pointerId); if (moved > 6 || !meta) return;
+  const r = map.getBoundingClientRect(), k = scale(), x = view.x + (e.clientX - r.left - r.width / 2) / k, y = view.y - (e.clientY - r.top - r.height / 2) / k;
+  let best = -1, near = 24 / k;
+  for (const tr of tracks) if (live(tr) && jets[tr.jet]) { const d = Math.hypot(at(tr, 'x', now - tr.t0) - x, at(tr, 'y', now - tr.t0) - y); if (d < near) { near = d; best = tr.jet; } }
+  if (best >= 0) { pick(best); rows[best].tr.scrollIntoView({block: 'nearest'}); }
+};
+
+// ---------- start
+const repaint = () => { readColours(); draw(); };
+const sizes = new ResizeObserver(draw); for (const c of [map, side, err]) sizes.observe(c);
+const theme = new MutationObserver(repaint); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
+document.fonts?.ready.then(draw);
+async function start() {
+  readColours();
+  try {
+    const own = $('replay').textContent.trim();
+    if (own) load(JSON.parse(own));
+    else {
+      const r = await fetch('replay.json'); if (!r.ok) throw new Error();
+      const parts = [], reader = r.body.getReader(); let got = 0;
+      for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('note').textContent = `${(got / 1e6).toFixed(1)} MB received`; }
+      load(JSON.parse(await new Blob(parts).text()));
+    }
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlay(true);
+  } catch (x) { $('title').textContent = 'No replay loaded'; $('note').textContent = 'Choose “Open another run” and pick a replay.json file.'; console.error(x); }
+}
+start();
+}
+</script>
+</body>
+</html>

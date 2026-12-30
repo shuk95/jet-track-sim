@@ -1,0 +1,74 @@
+{
+  "source": "simulated by jettrack",
+  "summary": {
+    "jets": 56,
+    "tracked_percent": 100.0,
+    "position_error_median_m": 166.5,
+    "position_error_rms_m": 223.1,
+    "speed_error_median_mps": 18.8,
+    "false_tracks_average": 0.0,
+    "track_id_changes": 0,
+    "top_speed_mach": 2.04,
+    "peak_g": 7.2,
+    "raw_detection_error_median_m": 364.1
+  },
+  "scenario": {
+    "name": "default",
+    "seed": 7,
+    "n_jets": 56,
+    "duration": 600,
+    "dt": 0.1,
+    "half_size": 150000.0,
+    "formation_size": 4,
+    "formation_spacing": 2500.0,
+    "route_mix": {
+      "patrol": 0.2,
+      "sweep": 0.2,
+      "merge": 0.3,
+      "dash": 0.15,
+      "weave": 0.15
+    },
+    "radars": [
+      {
+        "name": "R1",
+        "x": -115000,
+        "y": -70000,
+        "max_range": 230000.0,
+        "period": 3.0,
+        "offset": 0.0,
+        "sigma_range": 60.0,
+        "sigma_azimuth": 0.12,
+        "sigma_elevation": 0.15
+      },
+      {
+        "name": "R2",
+        "x": 0,
+        "y": 125000,
+        "max_range": 230000.0,
+        "period": 3.0,
+        "offset": 1.0,
+        "sigma_range": 60.0,
+        "sigma_azimuth": 0.12,
+        "sigma_elevation": 0.15
+      },
+      {
+        "name": "R3",
+        "x": 115000,
+        "y": -70000,
+        "max_range": 230000.0,
+        "period": 3.0,
+        "offset": 2.0,
+        "sigma_range": 60.0,
+        "sigma_azimuth": 0.12,
+        "sigma_elevation": 0.15
+      }
+    ],
+    "p_detect": 0.92,
+    "false_alarms": 4.0,
+    "accel_noise": 40.0,
+    "gate": 16.27,
+    "confirm_hits": 4,
+    "tentative_timeout": 4.0,
+    "confirmed_timeout": 10.0
+  }
+}
